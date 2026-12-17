@@ -68,7 +68,7 @@ static const u64 PolicySyscallHints[3] = {
 // The loader's own plugin name (/kaihen/plugins/ovll.nso), for kaiHEN's plugin actions.
 #define LoaderPluginName "ovll"
 #define RetrySleepNs 1000000000ULL
-#define HenPollSleepNs 100000000ULL
+#define HenPollSleepNs 1000000000ULL
 
 // Boot log for bring-up: truncated at plugin start, appended afterwards.
 // The loader also writes /kaihen/ovl-cleanup.txt (leak reports) per unload.
@@ -1015,35 +1015,19 @@ int main(void) {
         }
     }
 
-    rc = fsInitialize();
-    if (R_FAILED(rc)) {
-        pluginRuntimeExit();
-        return rc;
-    }
-
-    // Boot log: truncate any previous boot's log, then append.
-    if (R_SUCCEEDED(fsOpenSdCardFileSystem(&g_logFs))) {
-        g_logFsOpen = true;
-        fsFsDeleteFile(&g_logFs, LoaderLogPath);
-    }
-    ovlLog("ovll " VERSION " start");
-
     rc = ldrRoInitialize();
-    ovlLog("ldrRo init: rc=%08X", (unsigned)rc);
     if (R_FAILED(rc)) {
-        if (g_logFsOpen) {
-            fsFsClose(&g_logFs);
-            g_logFsOpen = false;
-        }
-        fsExit();
         pluginRuntimeExit();
         return rc;
     }
 
     // Do not hold up the bootstrap: RO connects to HEN after the plugins
     // report ready, so the HEN session below is polled for after this.
+    // No FS session is opened before HEN is up and LayeredFS is installed:
+    // with ovll holding an SD session through that window, the boot hung at
+    // "Loading kaiHEN" (ovll stopped after "ready signaled", HEN never got its
+    // FS root). Started after the boot, the same code ran fine.
     svcSignalEvent(ready);
-    ovlLog("ready signaled");
 
     // RO serves HEN's control session only after the bootstrap hands it over
     // (after every plugin is ready), so wait for the homebrew session here.
@@ -1065,6 +1049,22 @@ int main(void) {
         henAttempts++;
         svcSleepThread(HenPollSleepNs);
     }
+    // RO serves the homebrew session only once the bootstrap has handed HEN's
+    // control session over, at the end of the startup: FS is safe from here on.
+    rc = fsInitialize();
+    if (R_FAILED(rc)) {
+        serviceClose(&hen);
+        ldrRoExit();
+        pluginRuntimeExit();
+        return rc;
+    }
+    // Boot log: truncate any previous boot's log, then append.
+    if (R_SUCCEEDED(fsOpenSdCardFileSystem(&g_logFs))) {
+        g_logFsOpen = true;
+        fsFsDeleteFile(&g_logFs, LoaderLogPath);
+    }
+    ovlLog("ovll " VERSION " start");
+    ovlLog("ready signaled; FS opened once the HEN session was there");
     ovlLog("hen session: attempts=%u firstRc=%08X proto=%u", henAttempts, (unsigned)firstHenRc, (unsigned)status.protocol_version);
 
     rc = runOverlays(&hen);
