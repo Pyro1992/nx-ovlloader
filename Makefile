@@ -63,7 +63,7 @@ LIBS     := -lkaihen_plugin -lounce_core
 LIBDIRS  := -L$(PORTLIBS_SWITCH2)/lib -L$(LIBNX)/lib
 
 CFILES   := $(wildcard $(SOURCES)/*.c)
-SFILES   := $(wildcard $(SOURCES)/*.s) $(wildcard $(SOURCES)/*.S)
+SFILES   := $(filter-out $(SOURCES)/trampoline.s,$(wildcard $(SOURCES)/*.s)) $(wildcard $(SOURCES)/*.S)
 OFILES   := $(patsubst $(SOURCES)/%.c,$(BUILD)/%.o,$(CFILES)) \
             $(patsubst $(SOURCES)/%.s,$(BUILD)/%.o,$(filter %.s,$(SFILES))) \
             $(patsubst $(SOURCES)/%.S,$(BUILD)/%.o,$(filter %.S,$(SFILES)))
